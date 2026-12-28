@@ -17,6 +17,7 @@ import {
   editTemplate,
   fetchTemplate,
   listTemplates,
+  uploadTemplateMedia,
 } from "./templates.ts";
 import {
   checkCallback,
@@ -170,6 +171,41 @@ app.delete(
       organization_id,
       organization_address,
       template!,
+    );
+
+    return c.json(response);
+  },
+);
+
+// The file is the body itself, so a large video or document is not inflated
+// as JSON; who and what it is for travel in the query.
+app.post(
+  "/whatsapp-management/templates/media",
+  requireRoles(["admin", "owner"]),
+  async (c) => {
+    const organization_id = c.req.query("organization_id");
+    const organization_address = c.req.query("organization_address");
+    const file_name = c.req.query("file_name");
+    const file_type = c.req.header("Content-Type");
+
+    if (!organization_id || !organization_address || !file_name || !file_type) {
+      throw new HTTPException(400, {
+        message:
+          "organization_id, organization_address and file_name query params and a Content-Type header are required",
+      });
+    }
+
+    const bytes = await c.req.arrayBuffer();
+
+    if (!bytes.byteLength) {
+      throw new HTTPException(400, { message: "The file is empty" });
+    }
+
+    const response = await uploadTemplateMedia(
+      c.get("supabase"),
+      organization_id,
+      organization_address,
+      { name: file_name, type: file_type.split(";")[0].trim(), bytes },
     );
 
     return c.json(response);

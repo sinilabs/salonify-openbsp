@@ -15,6 +15,7 @@ import { HTTPException } from "jsr:@hono/hono/http-exception";
 import { ContentfulStatusCode } from "jsr:@hono/hono/utils/http-status";
 
 const API_VERSION = "v24.0";
+const APP_ID = Deno.env.get("META_APP_ID");
 
 /**
  * The account's WABA and token. The caller's client says whether they may use
@@ -279,4 +280,81 @@ export async function deleteTemplate(
   const deleted = await response.json();
   await resync(organization_id, waba_id, access_token);
   return deleted;
+}
+
+/**
+ * Uploads a template header's example (image, video or document) with Meta's
+ * Resumable Upload API and answers the handle that goes in the header's
+ * example.header_handle. The upload session belongs to the app the account's
+ * token was issued to, the first of META_APP_ID.
+ */
+export async function uploadTemplateMedia(
+  client: SupabaseClient<Database>,
+  organization_id: string,
+  organization_address: string,
+  file: { name: string; type: string; bytes: ArrayBuffer },
+): Promise<{ header_handle: string }> {
+  const app_id = APP_ID?.split("|")[0];
+
+  if (!app_id) {
+    throw new HTTPException(500, {
+      message: "META_APP_ID environment variable is not set",
+    });
+  }
+
+  const { access_token } = await getBusinessCredentials(
+    client,
+    organization_id,
+    organization_address,
+  );
+
+  const sessionUrl = new URL(
+    `https://graph.facebook.com/${API_VERSION}/${app_id}/uploads`,
+  );
+  sessionUrl.searchParams.set("file_name", file.name);
+  sessionUrl.searchParams.set("file_length", String(file.bytes.byteLength));
+  sessionUrl.searchParams.set("file_type", file.type);
+
+  const sessionResponse = await fetch(sessionUrl, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${access_token}` },
+  });
+
+  if (!sessionResponse.ok) {
+    throw new HTTPException(sessionResponse.status as ContentfulStatusCode, {
+      message: "Could not start the media upload",
+      cause: await sessionResponse.json().catch(() => ({})),
+    });
+  }
+
+  const { id: upload_session_id } = await sessionResponse.json();
+
+  const uploadResponse = await fetch(
+    `https://graph.facebook.com/${API_VERSION}/${upload_session_id}`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `OAuth ${access_token}`,
+        file_offset: "0",
+      },
+      body: file.bytes,
+    },
+  );
+
+  if (!uploadResponse.ok) {
+    throw new HTTPException(uploadResponse.status as ContentfulStatusCode, {
+      message: "Could not upload the media",
+      cause: await uploadResponse.json().catch(() => ({})),
+    });
+  }
+
+  const { h: header_handle } = await uploadResponse.json();
+
+  if (!header_handle) {
+    throw new HTTPException(502, {
+      message: "Meta answered the media upload without a handle",
+    });
+  }
+
+  return { header_handle };
 }
