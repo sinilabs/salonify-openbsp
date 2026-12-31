@@ -28,9 +28,9 @@ export async function fetchAllTemplates(
   access_token: string,
 ): Promise<TemplateData[]> {
   const templates: TemplateData[] = [];
-  // Meta's default fields, and the quality it rates each with.
+  // Meta's default fields, its quality rating and why Meta refused it.
   let url: string | undefined =
-    `https://graph.facebook.com/${API_VERSION}/${waba_id}/message_templates?limit=100&fields=id,name,status,category,language,components,sub_category,parameter_format,quality_score`;
+    `https://graph.facebook.com/${API_VERSION}/${waba_id}/message_templates?limit=100&fields=id,name,status,category,language,components,sub_category,parameter_format,quality_score,rejected_reason`;
 
   while (url) {
     const response: Response = await fetch(url, {
